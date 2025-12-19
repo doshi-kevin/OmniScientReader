@@ -1,0 +1,80 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model User {
+  id        String   @id @default(uuid())
+  name      String
+  avatar    String?
+  createdAt DateTime @default(now())
+
+  messages       Message[]
+  chatMembers    ChatMember[]
+  groupMembers   GroupMember[]
+}
+
+model Group {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now())
+
+  members GroupMember[]
+  chat    Chat?
+}
+
+model GroupMember {
+  id      String @id @default(uuid())
+  userId  String
+  groupId String
+
+  user  User  @relation(fields: [userId], references: [id])
+  group Group @relation(fields: [groupId], references: [id])
+
+  @@unique([userId, groupId])
+}
+
+model Chat {
+  id        String   @id @default(uuid())
+  type      String
+  name      String?
+  groupId   String?  @unique
+  createdAt DateTime @default(now())
+
+  group    Group?       @relation(fields: [groupId], references: [id])
+  members  ChatMember[]
+  messages Message[]
+}
+
+model ChatMember {
+  id     String @id @default(uuid())
+  userId String
+  chatId String
+
+  user User @relation(fields: [userId], references: [id])
+  chat Chat @relation(fields: [chatId], references: [id])
+
+  @@unique([userId, chatId])
+}
+
+model Message {
+  id        String   @id @default(uuid())
+  content   String
+  senderId  String
+  chatId    String
+  timestamp DateTime @default(now())
+  metadata  String?
+  
+  // Media fields
+  mediaType String?  // "image" | "video" | "audio" | "file"
+  mediaUrl  String?
+  fileName  String?
+  fileSize  Int?
+
+  sender    User     @relation(fields: [senderId], references: [id])
+  chat      Chat     @relation(fields: [chatId], references: [id])
+}
