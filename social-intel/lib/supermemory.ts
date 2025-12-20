@@ -4,50 +4,33 @@ const client = new Supermemory({
   apiKey: process.env.SUPERMEMORY_API_KEY!,
 });
 
-// Container Strategy
 export const getUserContainer = (userId: string) => `user_${userId}`;
 export const getGroupContainer = (groupId: string) => `group_${groupId}`;
-export const getSocialContainer = (userId: string) => `social_${userId}`;
-export const getDMContainer = (u1: string, u2: string) => 
+export const getDMContainer = (u1: string, u2: string) =>
   `dm_${[u1, u2].sort().join("_")}`;
 
-// Types
-export type MemoryType = 
-  | "preference" | "dislike" | "allergy" | "milestone" 
-  | "relationship" | "fact" | "interest" | "constraint";
-
-export type MemoryCategory =
-  | "food" | "travel" | "schedule" | "work" 
-  | "hobby" | "health" | "social" | "finance" | "entertainment";
-
 export interface MemoryMetadata {
-  type: MemoryType;
-  category?: MemoryCategory;
-  subject: string;
-  object?: string;
-  sentiment?: "positive" | "negative" | "neutral";
+  type?: string;
+  category?: string;
+  subject?: string;
+  sentiment?: string;
   confidence?: number;
-  reason?: string;
   source?: string;
-  extractedAt?: string;
 }
 
-// Add memory - using memories.add
+// Add memory
 export async function addMemory(
   content: string,
   containerTag: string,
-  metadata: Partial<MemoryMetadata> = {}
+  metadata: MemoryMetadata = {}
 ) {
   try {
     const result = await client.memories.add({
       content,
-      containerTag,  // singular, not array
-      metadata: {
-        ...metadata,
-        extractedAt: new Date().toISOString(),
-      },
+      containerTag,
+      metadata: { ...metadata, extractedAt: new Date().toISOString() },
     });
-    console.log(`[SM] ✓ Added to ${containerTag}:`, content.slice(0, 60));
+    console.log(`[SM] ✓ Added to ${containerTag}:`, content.slice(0, 50));
     return result;
   } catch (error) {
     console.error("[SM] ✗ Add error:", error);
@@ -55,91 +38,104 @@ export async function addMemory(
   }
 }
 
-// Search memories
+// Search memory with proper result parsing
 export async function searchMemory(
-  query: string, 
-  containerTag: string, 
+  query: string,
+  containerTag: string,
   limit = 10
-) {
+): Promise<any[]> {
   try {
-    const result = await client.memories.search({
-      q: query,
-      containerTag,
-      limit,
+    const response = await fetch("https://api.supermemory.ai/v3/search", {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${process.env.SUPERMEMORY_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        q: query,
+        containerTags: [containerTag],
+        limit,
+      }),
     });
-    const memories = result.results || result.memories || [];
-    console.log(`[SM] ✓ Search "${query.slice(0,30)}" → ${memories.length} results`);
-    return memories;
+
+    if (!response.ok) {
+      console.error(`[SM] Search failed: ${response.status}`);
+      return [];
+    }
+
+    const data = await response.json();
+    const results = data.results || [];
+    
+    console.log(`[SM] ✓ Search "${query.slice(0, 20)}" → ${results.length} results`);
+    
+    // Extract content from various possible structures
+    return results.map((r: any) => ({
+      content: r.content || r.memory || r.text || r.document?.content || null,
+      metadata: r.metadata || {},
+      score: r.score || r.similarity || 0,
+    })).filter((r: any) => r.content !== null);
   } catch (error) {
     console.error("[SM] ✗ Search error:", error);
     return [];
   }
 }
 
-// Multi-container search
-export async function searchContext(
-  query: string,
-  userId: string,
-  groupId?: string,
-  limit = 10
-): Promise<{ user: any[]; group: any[] }> {
-  const [userMemories, groupMemories] = await Promise.all([
-    searchMemory(query, getUserContainer(userId), limit),
-    groupId ? searchMemory(query, getGroupContainer(groupId), limit) : [],
-  ]);
-  return { user: userMemories, group: groupMemories };
-}
-
-// Get group constraints
+// Get group constraints with proper null filtering
 export async function getGroupConstraints(
   groupId: string,
   memberIds: string[]
-): Promise<{
-  allergies: string[];
-  dislikes: string[];
-  preferences: string[];
-  constraints: string[];
-}> {
+): Promise<{ dislikes: string[]; allergies: string[]; preferences: string[] }> {
   const constraints = {
-    allergies: [] as string[],
     dislikes: [] as string[],
+    allergies: [] as string[],
     preferences: [] as string[],
-    constraints: [] as string[],
   };
 
-  const groupResults = await searchMemory(
-    "allergy allergic dislike hate avoid restriction",
-    getGroupContainer(groupId),
-    20
-  );
+  try {
+    const allResults: any[] = [];
 
-  const memberSearches = memberIds.map(id =>
-    searchMemory("allergy dislike hate prefer like love", getUserContainer(id), 10)
-  );
-  const memberResults = await Promise.all(memberSearches);
+    // Search group
+    const groupResults = await searchMemory(
+      "dislike hate allergy allergic avoid",
+      getGroupContainer(groupId),
+      15
+    );
+    allResults.push(...groupResults);
 
-  const allResults = [...groupResults, ...memberResults.flat()];
-  
-  for (const mem of allResults) {
-    const content = (mem.content || mem.memory || "").toLowerCase();
-    const text = mem.content || mem.memory || "";
-    
-    if (content.includes("allerg")) {
-      constraints.allergies.push(text);
-    } else if (content.includes("dislike") || content.includes("hate")) {
-      constraints.dislikes.push(text);
-    } else if (content.includes("prefer") || content.includes("like") || content.includes("love")) {
-      constraints.preferences.push(text);
-    } else {
-      constraints.constraints.push(text);
+    // Search each member
+    for (const id of memberIds.slice(0, 5)) {
+      const userResults = await searchMemory(
+        "dislike hate allergy like love prefer",
+        getUserContainer(id),
+        10
+      );
+      allResults.push(...userResults);
     }
-  }
 
-  // Dedupe
-  constraints.allergies = [...new Set(constraints.allergies)];
-  constraints.dislikes = [...new Set(constraints.dislikes)];
-  constraints.preferences = [...new Set(constraints.preferences)];
-  constraints.constraints = [...new Set(constraints.constraints)];
+    // Parse results - filter out nulls
+    for (const mem of allResults) {
+      const content = mem.content;
+      if (!content || typeof content !== "string") continue;
+
+      const textLC = content.toLowerCase();
+
+      if (textLC.includes("allerg")) {
+        constraints.allergies.push(content);
+      } else if (textLC.includes("dislike") || textLC.includes("hate") || textLC.includes("avoid")) {
+        constraints.dislikes.push(content);
+      } else if (textLC.includes("like") || textLC.includes("love") || textLC.includes("prefer")) {
+        constraints.preferences.push(content);
+      }
+    }
+
+    // Dedupe
+    constraints.allergies = [...new Set(constraints.allergies)];
+    constraints.dislikes = [...new Set(constraints.dislikes)];
+    constraints.preferences = [...new Set(constraints.preferences)];
+
+  } catch (e) {
+    console.error("[SM] Constraints error:", e);
+  }
 
   return constraints;
 }

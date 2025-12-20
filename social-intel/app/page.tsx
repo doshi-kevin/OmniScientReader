@@ -7,7 +7,7 @@ import ChatWindow from '@/components/ChatWindow'
 import { UserSelector } from '@/components/UserSelector'
 
 export default function Home() {
-  const { currentUser, setUsers } = useChatStore()
+  const { currentUser, currentChat, setUsers } = useChatStore()
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -23,8 +23,8 @@ export default function Home() {
 
   if (loading) {
     return (
-      <div className="h-screen flex items-center justify-center">
-        <div className="animate-pulse text-zinc-500">Loading...</div>
+      <div className="h-screen flex items-center justify-center bg-slate-950">
+        <div className="animate-pulse text-violet-500">Loading...</div>
       </div>
     )
   }
@@ -32,9 +32,17 @@ export default function Home() {
   if (!currentUser) return <UserSelector />
 
   return (
-    <div className="h-screen flex">
+    <div className="h-screen flex bg-slate-950">
       <Sidebar />
-      <ChatWindow />
+      <ChatWindow
+        chatId={currentChat?.id || ""}
+        chatName={currentChat?.name || ""}
+        chatType={(currentChat?.type as "dm" | "group") || "dm"}
+        currentUserId={currentUser.id}
+        currentUserName={currentUser.name}
+        groupId={currentChat?.type === "group" ? currentChat.id : undefined}
+        memberIds={currentChat?.participants?.map((p: any) => p.userId) || []}
+      />
     </div>
   )
 }
