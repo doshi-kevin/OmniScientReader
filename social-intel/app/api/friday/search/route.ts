@@ -1,47 +1,29 @@
 import { NextResponse } from "next/server";
-import { searchRestaurants } from "@/lib/browser-use";
-import { searchMemory, getUserContainer, getGroupConstraints } from "@/lib/supermemory";
 
+// Restaurant search is deprecated - use /api/friday/skill instead
 export async function POST(req: Request) {
-  try {
-    const { cuisine = "Italian", limit = 5, userId, chatType, groupId, memberIds } = await req.json();
+  return NextResponse.json({
+    success: false,
+    error: "Restaurant search deprecated. Use /api/friday/skill for AI-powered skills.",
+    redirect: "/api/friday/skill",
+    availableSkills: [
+      {
+        id: "mental_health",
+        name: "Mental Health Support",
+        description: "Helps you respond supportively",
+      },
+      {
+        id: "wingman", 
+        name: "Wingman",
+        description: "Generates flirty conversation lines",
+      },
+    ],
+  }, { status: 410 }); // 410 Gone
+}
 
-    // Get constraints from memory
-    let constraints = { dislikes: [] as string[], allergies: [] as string[], preferences: [] as string[] };
-
-    try {
-      if (chatType === "group" && groupId && memberIds?.length) {
-        constraints = await getGroupConstraints(groupId, memberIds);
-      } else if (userId) {
-        const memories = await searchMemory("dislike hate allergy", getUserContainer(userId), 10);
-        for (const m of memories) {
-          const text = (m.content || m.memory || "").toLowerCase();
-          if (text.includes("allerg")) constraints.allergies.push(m.content || m.memory);
-          else constraints.dislikes.push(m.content || m.memory);
-        }
-      }
-    } catch (e) {
-      console.warn("[Friday] Memory error:", e);
-    }
-
-    console.log(`[Friday] Searching: ${cuisine}`);
-    console.log(`[Friday] Constraints:`, constraints);
-
-    // Search using Browser Use
-    const restaurants = await searchRestaurants(cuisine, limit);
-
-    return NextResponse.json({
-      success: true,
-      restaurants,
-      constraints,
-      cuisine,
-    });
-  } catch (error) {
-    console.error("[Friday] Error:", error);
-    return NextResponse.json({
-      success: false,
-      error: error instanceof Error ? error.message : "Search failed",
-      restaurants: [],
-    }, { status: 500 });
-  }
+export async function GET() {
+  return NextResponse.json({
+    message: "Restaurant search deprecated",
+    useInstead: "/api/friday/skill",
+  });
 }
