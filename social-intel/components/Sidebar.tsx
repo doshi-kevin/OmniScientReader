@@ -21,8 +21,23 @@ export default function Sidebar() {
     setCurrentUser(null);
   };
 
-  const isUserOnline = (participants: any[]) => {
-    return participants?.some((p) => p.userId !== currentUser?.id && onlineUsers.includes(p.userId));
+  const isUserOnline = (members: any[]) => {
+    return members?.some((m) => m.userId !== currentUser?.id && onlineUsers.includes(m.userId));
+  };
+
+  // Get the OTHER person's name in a DM chat
+  const getDmChatName = (chat: any): string => {
+    if (chat.type !== "dm") return chat.name || "Group";
+    
+    // Find the member who is NOT the current user
+    const otherMember = chat.members?.find((m: any) => m.userId !== currentUser?.id);
+    return otherMember?.user?.name || chat.name || "Chat";
+  };
+
+  // Get initials for avatar
+  const getChatInitial = (chat: any): string => {
+    const name = getDmChatName(chat);
+    return name.charAt(0).toUpperCase();
   };
 
   return (
@@ -52,7 +67,9 @@ export default function Sidebar() {
 
         <div className="flex-1 overflow-y-auto">
           {chats.map((chat) => {
-            const isOnline = chat.type === "dm" && isUserOnline(chat.participants || []);
+            const isOnline = chat.type === "dm" && isUserOnline(chat.members || []);
+            const chatDisplayName = chat.type === "dm" ? getDmChatName(chat) : (chat.name || "Group");
+            
             return (
               <div
                 key={chat.id}
@@ -63,16 +80,16 @@ export default function Sidebar() {
               >
                 <div className="relative">
                   <div className="w-12 h-12 rounded-full bg-gradient-to-br from-blue-400 to-blue-600 flex items-center justify-center text-white font-semibold">
-                    {chat.type === "group" ? <Users size={20} /> : chat.name?.charAt(0).toUpperCase() || "?"}
+                    {chat.type === "group" ? <Users size={20} /> : getChatInitial(chat)}
                   </div>
                   {isOnline && (
                     <span className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-green-500 border-2 border-white rounded-full" />
                   )}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <h3 className="font-medium text-gray-900 truncate">{chat.name || "Chat"}</h3>
+                  <h3 className="font-medium text-gray-900 truncate">{chatDisplayName}</h3>
                   <p className="text-sm text-gray-500 truncate">
-                    {chat.type === "group" ? `${chat.participants?.length || 0} members` : "Direct message"}
+                    {chat.type === "group" ? `${chat.members?.length || 0} members` : "Direct message"}
                   </p>
                 </div>
               </div>

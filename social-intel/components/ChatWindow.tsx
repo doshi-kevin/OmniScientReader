@@ -437,17 +437,12 @@ export default function ChatWindow({
                     <span className="text-xs text-slate-500">({section.items.length})</span>
                   </div>
                   <ul className="space-y-1.5">
-                    {section.items.slice(0, 8).map((item: string, j: number) => (
+                    {section.items.map((item: string, j: number) => (
                       <li key={j} className="text-sm text-slate-300 flex items-start gap-2">
                         <span className="text-slate-600 mt-1">•</span>
                         <span>{item}</span>
                       </li>
                     ))}
-                    {section.items.length > 8 && (
-                      <li className="text-xs text-slate-500 italic">
-                        +{section.items.length - 8} more...
-                      </li>
-                    )}
                   </ul>
                 </div>
               ))

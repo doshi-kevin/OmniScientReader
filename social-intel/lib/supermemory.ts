@@ -1,247 +1,355 @@
-import Supermemory from "supermemory";
+// Supermemory Integration - Using Profile API for automatic fact extraction
+// Docs: https://docs.supermemory.ai
 
 const API_KEY = process.env.SUPERMEMORY_API_KEY;
-const BASE_URL = "https://api.supermemory.ai/v3";
+const BASE_URL = 'https://api.supermemory.ai';
 
-// SDK client for some operations
-const client = new Supermemory({
-  apiKey: API_KEY!,
-});
-
-// Container tag helpers
-export const getUserContainer = (userId: string) => `user_${userId}`;
-export const getGroupContainer = (groupId: string) => `group_${groupId}`;
-export const getDMContainer = (u1: string, u2: string) =>
-  `dm_${[u1, u2].sort().join("_")}`;
-
-export interface MemoryMetadata {
-  type?: string;
-  category?: string;
-  subject?: string;
-  sentiment?: string;
-  confidence?: number;
-  source?: string;
-  extractedAt?: string;
+if (!API_KEY) {
+  console.warn('[Supermemory] No API key found. Set SUPERMEMORY_API_KEY env var.');
 }
 
-export interface MemoryResult {
-  content: string;
-  metadata: MemoryMetadata;
-  score: number;
+// ============ CONTAINER HELPERS ============
+
+export function getUserContainer(userName: string): string {
+  // Normalize: "Kevin Doshi" -> "user-kevin-doshi"
+  return `user-${userName.toLowerCase().replace(/\s+/g, '-')}`;
 }
 
-// Add memory with direct API call
+export function getGroupContainer(groupName: string): string {
+  return `group-${groupName.toLowerCase().replace(/\s+/g, '-')}`;
+}
+
+// ============ ADD MEMORY ============
+
 export async function addMemory(
   content: string,
   containerTag: string,
-  metadata: MemoryMetadata = {}
-): Promise<any> {
+  metadata?: Record<string, any>
+): Promise<{ id: string; status: string } | null> {
   try {
-    const response = await fetch(`${BASE_URL}/documents`, {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        content,
-        containerTag,
-        metadata: {
-          ...metadata,
-          extractedAt: new Date().toISOString(),
-        },
-      }),
-    });
-
-    if (!response.ok) {
-      const err = await response.text();
-      console.error(`[SM] Add failed (${response.status}): ${err}`);
-      throw new Error(`Add memory failed: ${response.status}`);
+    const body: any = { 
+      content, 
+      containerTag // Single tag, not array
+    };
+    
+    if (metadata) {
+      body.metadata = metadata;
     }
 
-    const result = await response.json();
-    console.log(`[SM] ✓ Added to ${containerTag}: "${content.slice(0, 50)}..."`);
-    return result;
+    console.log(`[SM] Adding memory to ${containerTag}: "${content.slice(0, 50)}..."`);
+
+    const response = await fetch(`${BASE_URL}/v3/documents`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+
+    const data = await response.json();
+    
+    if (!response.ok) {
+      console.error(`[SM] Add failed (${response.status}):`, JSON.stringify(data));
+      return null;
+    }
+
+    console.log(`[SM] ✓ Added memory: ${data.id}`);
+    return data;
   } catch (error) {
-    console.error("[SM] ✗ Add error:", error);
-    throw error;
+    console.error('[SM] Add error:', error);
+    return null;
   }
 }
 
-// Search memory with direct API call - returns parsed results
+// ============ STORE CONVERSATION ============
+
+// Store a full conversation for automatic extraction
+export async function storeConversation(
+  messages: { role: string; sender?: string; content: string }[],
+  containerTag: string
+): Promise<{ id: string; status: string } | null> {
+  // Format conversation for Supermemory
+  const content = messages
+    .map(m => `${m.sender || m.role}: ${m.content}`)
+    .join('\n');
+
+  return addMemory(content, containerTag);
+}
+
+// Store a single message with sender context
+export async function storeMessage(
+  senderName: string,
+  message: string,
+  containerTag: string
+): Promise<{ id: string; status: string } | null> {
+  // Format: "Kevin Doshi: I just had a baby boy"
+  const content = `${senderName}: ${message}`;
+  return addMemory(content, containerTag);
+}
+
+// ============ GET USER PROFILE ============
+
+export interface UserProfile {
+  static: string[];  // Long-term facts
+  dynamic: string[]; // Recent context
+}
+
+export interface ProfileResponse {
+  profile: UserProfile;
+  searchResults?: {
+    results: { id: string; content: string; score: number }[];
+    total: number;
+  };
+}
+
+// Get automatically generated user profile
+export async function getUserProfile(
+  containerTag: string,
+  query?: string
+): Promise<ProfileResponse | null> {
+  try {
+    const body: any = { containerTag };
+    if (query) {
+      body.q = query;
+    }
+
+    console.log(`[SM] Getting profile for ${containerTag}${query ? ` (query: "${query}")` : ''}`);
+
+    const response = await fetch(`${BASE_URL}/v4/profile`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+
+    if (!response.ok) {
+      const error = await response.text();
+      console.error(`[SM] Profile failed (${response.status}):`, error);
+      return null;
+    }
+
+    const data = await response.json();
+    console.log(`[SM] ✓ Profile: ${data.profile?.static?.length || 0} static, ${data.profile?.dynamic?.length || 0} dynamic facts`);
+    return data;
+  } catch (error) {
+    console.error('[SM] Profile error:', error);
+    return null;
+  }
+}
+
+// ============ SEARCH ============
+
+export interface SearchResult {
+  id: string;
+  content: string;
+  memory?: string;
+  score?: number;
+  similarity?: number;
+  metadata?: Record<string, any>;
+}
+
+// Search memories
 export async function searchMemory(
   query: string,
   containerTag: string,
-  limit = 10
-): Promise<MemoryResult[]> {
+  limit: number = 10
+): Promise<SearchResult[]> {
   try {
-    console.log(`[SM] Searching "${query}" in ${containerTag}...`);
+    console.log(`[SM] Searching "${query.slice(0, 40)}..." in ${containerTag}`);
 
-    const response = await fetch(`${BASE_URL}/search`, {
-      method: "POST",
+    const response = await fetch(`${BASE_URL}/v3/search`, {
+      method: 'POST',
       headers: {
-        "Authorization": `Bearer ${API_KEY}`,
-        "Content-Type": "application/json",
+        'Authorization': `Bearer ${API_KEY}`,
+        'Content-Type': 'application/json',
       },
       body: JSON.stringify({
         q: query,
-        containerTags: [containerTag],
+        containerTag,
         limit,
       }),
     });
 
     if (!response.ok) {
-      const err = await response.text();
-      console.error(`[SM] Search failed (${response.status}): ${err}`);
+      const error = await response.text();
+      console.error(`[SM] Search failed (${response.status}):`, error);
       return [];
     }
 
     const data = await response.json();
+    const results = data.results || [];
     
-    // Parse results from various response shapes
-    const rawResults = data.results || data.documents || data.memories || [];
+    console.log(`[SM] ✓ Found ${results.length} results`);
     
-    const results: MemoryResult[] = rawResults.map((r: any) => {
-      // Extract content from different possible structures
-      const content = 
-        r.content || 
-        r.memory || 
-        r.text || 
-        r.document?.content ||
-        r.chunk?.content ||
-        "";
-        
-      return {
-        content,
-        metadata: r.metadata || r.document?.metadata || {},
-        score: r.score || r.similarity || r._score || 0.5,
-      };
-    }).filter((r: MemoryResult) => r.content && r.content.length > 0);
-
-    console.log(`[SM] ✓ Found ${results.length} results for "${query.slice(0, 30)}..."`);
-    
-    if (results.length > 0) {
-      console.log(`[SM]   Top result: "${results[0].content.slice(0, 60)}..."`);
-    }
-
-    return results;
+    return results.map((r: any) => ({
+      id: r.id,
+      content: r.memory || r.content || '',
+      score: r.similarity || r.score || 0,
+      metadata: r.metadata,
+    }));
   } catch (error) {
-    console.error("[SM] ✗ Search error:", error);
+    console.error('[SM] Search error:', error);
     return [];
   }
 }
 
-// Get all memories for a user (comprehensive fetch)
-export async function getAllMemories(
-  containerTag: string,
-  limit = 50
-): Promise<MemoryResult[]> {
-  try {
-    console.log(`[SM] Fetching all memories from ${containerTag}...`);
+// ============ LIST MEMORIES ============
 
-    const response = await fetch(`${BASE_URL}/documents/list`, {
-      method: "POST",
+export async function listMemories(
+  containerTag: string,
+  limit: number = 50
+): Promise<SearchResult[]> {
+  try {
+    console.log(`[SM] Listing memories in ${containerTag}`);
+
+    const response = await fetch(`${BASE_URL}/v3/documents/list`, {
+      method: 'POST',
       headers: {
-        "Authorization": `Bearer ${API_KEY}`,
-        "Content-Type": "application/json",
+        'Authorization': `Bearer ${API_KEY}`,
+        'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        containerTags: [containerTag],
+        containerTag,
         limit,
       }),
     });
 
     if (!response.ok) {
-      console.error(`[SM] List failed: ${response.status}`);
+      const error = await response.text();
+      console.error(`[SM] List failed (${response.status}):`, error);
       return [];
     }
 
     const data = await response.json();
-    const memories = data.memories || data.documents || data.results || [];
-
-    const results: MemoryResult[] = memories.map((m: any) => ({
-      content: m.content || m.memory || "",
-      metadata: m.metadata || {},
-      score: 1,
-    })).filter((r: MemoryResult) => r.content);
-
-    console.log(`[SM] ✓ Listed ${results.length} memories from ${containerTag}`);
-    return results;
+    const docs = data.documents || data.memories || data.results || [];
+    
+    console.log(`[SM] ✓ Listed ${docs.length} memories`);
+    
+    return docs.map((d: any) => ({
+      id: d.id,
+      content: d.content || d.memory || '',
+      metadata: d.metadata,
+    }));
   } catch (error) {
-    console.error("[SM] ✗ List error:", error);
+    console.error('[SM] List error:', error);
     return [];
   }
 }
 
-// Get group constraints by aggregating member memories
-export async function getGroupConstraints(
-  groupId: string,
-  memberIds: string[]
-): Promise<{ dislikes: string[]; allergies: string[]; preferences: string[] }> {
-  const constraints = {
-    dislikes: [] as string[],
-    allergies: [] as string[],
-    preferences: [] as string[],
-  };
+// ============ DELETE ============
 
+export async function deleteMemory(id: string): Promise<boolean> {
   try {
-    // Search group container
-    const groupResults = await searchMemory(
-      "dislike hate allergy allergic avoid like prefer",
-      getGroupContainer(groupId),
-      15
-    );
-
-    for (const r of groupResults) {
-      categorizeConstraint(r.content, constraints);
-    }
-
-    // Search each member (limit to avoid too many requests)
-    for (const memberId of memberIds.slice(0, 5)) {
-      const memberResults = await searchMemory(
-        "dislike hate allergy allergic",
-        getUserContainer(memberId),
-        5
-      );
-
-      for (const r of memberResults) {
-        categorizeConstraint(r.content, constraints);
-      }
-    }
-
-    console.log(`[SM] Group constraints:`, {
-      dislikes: constraints.dislikes.length,
-      allergies: constraints.allergies.length,
-      preferences: constraints.preferences.length,
+    const response = await fetch(`${BASE_URL}/v3/documents/${id}`, {
+      method: 'DELETE',
+      headers: {
+        'Authorization': `Bearer ${API_KEY}`,
+      },
     });
 
-    return constraints;
+    return response.ok;
   } catch (error) {
-    console.error("[SM] ✗ Group constraints error:", error);
-    return constraints;
+    console.error('[SM] Delete error:', error);
+    return false;
   }
 }
 
-function categorizeConstraint(
-  content: string,
-  constraints: { dislikes: string[]; allergies: string[]; preferences: string[] }
-) {
-  const lower = content.toLowerCase();
+// Bulk delete by container tag
+export async function deleteByContainer(containerTag: string): Promise<number> {
+  try {
+    // First list all memories in container
+    const memories = await listMemories(containerTag, 100);
+    
+    let deleted = 0;
+    for (const mem of memories) {
+      if (await deleteMemory(mem.id)) {
+        deleted++;
+      }
+    }
+    
+    console.log(`[SM] Deleted ${deleted} memories from ${containerTag}`);
+    return deleted;
+  } catch (error) {
+    console.error('[SM] Bulk delete error:', error);
+    return 0;
+  }
+}
+
+// ============ HELPER: GET FULL USER CONTEXT ============
+
+// Get everything we know about a person - profile + search
+export async function getPersonContext(
+  personName: string,
+  query?: string
+): Promise<{
+  profile: UserProfile;
+  memories: SearchResult[];
+  raw: string[];
+}> {
+  const containerTag = getUserContainer(personName);
   
-  if (lower.includes("allerg") || lower.includes("intoleran")) {
-    if (!constraints.allergies.includes(content)) {
-      constraints.allergies.push(content);
-    }
-  } else if (lower.includes("hate") || lower.includes("dislike") || lower.includes("avoid") || lower.includes("can't stand")) {
-    if (!constraints.dislikes.includes(content)) {
-      constraints.dislikes.push(content);
-    }
-  } else if (lower.includes("like") || lower.includes("love") || lower.includes("prefer") || lower.includes("enjoy")) {
-    if (!constraints.preferences.includes(content)) {
-      constraints.preferences.push(content);
-    }
-  }
+  // Get profile (auto-extracted facts)
+  const profileData = await getUserProfile(containerTag, query);
+  
+  // Also search for raw memories
+  const searchQuery = query || personName;
+  const memories = await searchMemory(searchQuery, containerTag, 20);
+  
+  return {
+    profile: profileData?.profile || { static: [], dynamic: [] },
+    memories,
+    raw: memories.map(m => m.content),
+  };
 }
 
-// Export SDK client for advanced operations
-export { client };
+// ============ HELPER: GET GROUP CONTEXT ============
+
+export async function getGroupContext(
+  groupName: string,
+  memberNames: string[]
+): Promise<{
+  groupMemories: SearchResult[];
+  memberProfiles: Record<string, UserProfile>;
+  constraints: {
+    allergies: string[];
+    dietary: string[];
+    preferences: string[];
+  };
+}> {
+  const groupTag = getGroupContainer(groupName);
+  
+  // Get group memories
+  const groupMemories = await searchMemory(groupName, groupTag, 20);
+  
+  // Get each member's profile
+  const memberProfiles: Record<string, UserProfile> = {};
+  const constraints = {
+    allergies: [] as string[],
+    dietary: [] as string[],
+    preferences: [] as string[],
+  };
+  
+  for (const name of memberNames) {
+    const profile = await getUserProfile(getUserContainer(name));
+    if (profile?.profile) {
+      memberProfiles[name] = profile.profile;
+      
+      // Extract constraints from static facts
+      for (const fact of profile.profile.static) {
+        const lower = fact.toLowerCase();
+        if (lower.includes('allergic') || lower.includes('allergy')) {
+          constraints.allergies.push(fact);
+        } else if (lower.includes('vegetarian') || lower.includes('vegan') || lower.includes('diet')) {
+          constraints.dietary.push(fact);
+        } else if (lower.includes('prefer') || lower.includes('love') || lower.includes('favorite')) {
+          constraints.preferences.push(fact);
+        }
+      }
+    }
+  }
+  
+  return { groupMemories, memberProfiles, constraints };
+}
