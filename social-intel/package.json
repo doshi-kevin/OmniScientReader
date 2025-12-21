@@ -10,8 +10,10 @@
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",
+    "@modelcontextprotocol/sdk": "^1.25.1",
     "@prisma/client": "^6.19.1",
     "autoprefixer": "^10.4.23",
+    "browser-use-mcp": "^1.3.0",
     "clsx": "^2.1.1",
     "framer-motion": "^12.23.26",
     "groq-sdk": "^0.37.0",
