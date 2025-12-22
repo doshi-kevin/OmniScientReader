@@ -3,35 +3,73 @@ import { prisma } from '@/lib/db'
 
 export async function POST() {
   try {
-    // Clear ALL existing data in correct order (foreign key constraints)
-    await prisma.$transaction([
-      prisma.message.deleteMany(),
-      prisma.chatMember.deleteMany(),
-      prisma.groupMember.deleteMany(),
-      prisma.chat.deleteMany(),
-      prisma.group.deleteMany(),
-      prisma.user.deleteMany(),
-    ])
+    console.log('[Seed] Starting database reset...')
 
-    // Create 3 users
-    const kevin = await prisma.user.create({ 
-      data: { 
+    // Clear ALL existing data in correct order (foreign key constraints)
+    await prisma.message.deleteMany()
+    console.log('[Seed] Deleted messages')
+
+    await prisma.chatMember.deleteMany()
+    console.log('[Seed] Deleted chat members')
+
+    await prisma.groupMember.deleteMany()
+    console.log('[Seed] Deleted group members')
+
+    await prisma.chat.deleteMany()
+    console.log('[Seed] Deleted chats')
+
+    await prisma.group.deleteMany()
+    console.log('[Seed] Deleted groups')
+
+    await prisma.user.deleteMany()
+    console.log('[Seed] Deleted users')
+
+    // Check for existing users with these names and delete them
+    const existingUsers = await prisma.user.findMany({
+      where: {
+        name: {
+          in: ['Kevin Doshi', 'Sam Altman', 'Jennifer Aniston']
+        }
+      }
+    })
+
+    if (existingUsers.length > 0) {
+      console.log(`[Seed] Found ${existingUsers.length} existing users, deleting...`)
+      await prisma.user.deleteMany({
+        where: {
+          name: {
+            in: ['Kevin Doshi', 'Sam Altman', 'Jennifer Aniston']
+          }
+        }
+      })
+    }
+
+    console.log('[Seed] Creating users...')
+
+    // Create 3 users (check for uniqueness first)
+    const kevin = await prisma.user.create({
+      data: {
         name: 'Kevin Doshi',
         avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=kevin'
-      } 
+      }
     })
-    const sam = await prisma.user.create({ 
-      data: { 
+    console.log('[Seed] Created Kevin Doshi:', kevin.id)
+
+    const sam = await prisma.user.create({
+      data: {
         name: 'Sam Altman',
         avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=sam'
-      } 
+      }
     })
-    const jennifer = await prisma.user.create({ 
-      data: { 
+    console.log('[Seed] Created Sam Altman:', sam.id)
+
+    const jennifer = await prisma.user.create({
+      data: {
         name: 'Jennifer Aniston',
         avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=jennifer'
-      } 
+      }
     })
+    console.log('[Seed] Created Jennifer Aniston:', jennifer.id)
 
     // Create group
     const group = await prisma.group.create({

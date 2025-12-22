@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { getProfile } from '@/lib/supermemory'
+import { getUserProfile } from '@/lib/supermemory'
 
 export async function POST(req: Request) {
   try {
@@ -9,7 +9,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'containerTag required' }, { status: 400 })
     }
 
-    const profile = await getProfile(containerTag, query)
+    const profile = await getUserProfile(containerTag, query)
     return NextResponse.json(profile)
   } catch (error) {
     console.error('Memory profile error:', error)

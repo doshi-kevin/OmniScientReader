@@ -1,199 +1,177 @@
+// app/api/friday/wingman/route.ts
+// Friday's intelligent reply suggestion using Supermemory Profile API
+
 import { NextResponse } from "next/server";
-import { searchMemory, getUserContainer } from "@/lib/supermemory";
-import { generateText } from "@/lib/llm";
+import { getUserContainer } from "@/lib/supermemory";
 
-interface WingmanRequest {
-  targetUserId: string;
-  targetUserName: string;
-  currentUserId: string;
-  chatHistory: { sender: string; content: string }[];
-  style: "smooth" | "friendly" | "direct" | "flirty";
-}
-
-const STYLE_PROMPTS: Record<string, string> = {
-  smooth: "confident, charming, witty - like you know a secret they want to hear",
-  friendly: "warm, genuine, conversational - like catching up with an old friend",
-  direct: "honest, straightforward, no-nonsense - say what you mean",
-  flirty: "playful, teasing, subtly romantic - keep them wanting more",
-};
+const API_KEY = process.env.SUPERMEMORY_API_KEY;
+const OPENAI_KEY = process.env.OPENAI_API_KEY;
 
 export async function POST(req: Request) {
   try {
-    const body: WingmanRequest = await req.json();
-    const { targetUserId, targetUserName, currentUserId, chatHistory, style = "smooth" } = body;
+    const { 
+      targetUserName,    // Who sent the message (e.g., "Kevin Doshi")
+      message,           // What they said
+      chatHistory = []   // Recent chat context
+    } = await req.json();
 
-    if (!targetUserId || !targetUserName) {
-      return NextResponse.json({ error: "targetUserId and targetUserName required" }, { status: 400 });
+    if (!targetUserName || !message) {
+      return NextResponse.json(
+        { error: "targetUserName and message are required" },
+        { status: 400 }
+      );
     }
 
-    console.log(`[Wingman] Generating ${style} reply for conversation with ${targetUserName}`);
+    console.log(`[Wingman] Generating suggestion for ${targetUserName}: "${message.slice(0, 50)}..."`);
 
-    // === FETCH MEMORIES FROM SUPERMEMORY ===
-    const containerTag = getUserContainer(targetUserId);
-    console.log(`[Wingman] Searching memories in container: ${containerTag}`);
+    // Get the user's profile + relevant memories
+    const containerTag = getUserContainer(targetUserName);
+    
+    const profileResponse = await fetch('https://api.supermemory.ai/v4/profile', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        containerTag,
+        q: message  // Include current message for relevant memory search
+      }),
+    });
 
-    // Multi-query search to get comprehensive info about the target
-    const searchQueries = [
-      "like love enjoy prefer favorite interest hobby",
-      "dislike hate avoid annoying frustrating",
-      "work job career profession study school",
-      "family friend relationship partner",
-      "goal dream plan want wish aspire",
-      "allergy dietary restriction health",
-    ];
-
-    const allMemories: { content: string; type: string; score: number }[] = [];
-
-    for (const query of searchQueries) {
-      try {
-        const results = await searchMemory(query, containerTag, 5);
-        for (const r of results) {
-          if (r.content && !allMemories.some(m => m.content === r.content)) {
-            allMemories.push({
-              content: r.content,
-              type: categorizeMemory(r.content),
-              score: r.score || 0.5,
-            });
-          }
-        }
-      } catch (e) {
-        console.warn(`[Wingman] Search failed for "${query}":`, e);
-      }
+    if (!profileResponse.ok) {
+      console.error('[Wingman] Profile fetch failed:', await profileResponse.text());
+      return NextResponse.json({
+        success: true,
+        suggestion: "Hey! What's up?",
+        confidence: 3,
+        tip: "I don't have enough context yet. Chat more to build up memories!",
+        memoriesUsed: 0
+      });
     }
 
-    console.log(`[Wingman] Found ${allMemories.length} memories about ${targetUserName}`);
+    const profileData = await profileResponse.json();
+    const profile = profileData.profile || { static: [], dynamic: [] };
+    const searchResults = profileData.searchResults?.results || [];
 
-    // Build the memory profile
-    const memoryProfile = buildMemoryProfile(allMemories, targetUserName);
+    console.log(`[Wingman] Profile: ${profile.static.length} static, ${profile.dynamic.length} dynamic`);
+    console.log(`[Wingman] Relevant memories: ${searchResults.length}`);
 
-    // Format recent chat context
-    const recentChat = chatHistory
-      .slice(-10)
-      .map(m => `${m.sender}: ${m.content}`)
-      .join("\n");
+    // Build context for LLM
+    const contextParts = [];
+    
+    if (profile.static.length > 0) {
+      contextParts.push(`Long-term facts about ${targetUserName}:`);
+      profile.static.forEach((fact: string) => contextParts.push(`- ${fact}`));
+    }
 
-    // Generate the suggestion
-    const prompt = buildWingmanPrompt(targetUserName, memoryProfile, recentChat, style);
-    const suggestion = await generateText(prompt);
+    if (profile.dynamic.length > 0) {
+      contextParts.push(`\nRecent context:`);
+      profile.dynamic.forEach((fact: string) => contextParts.push(`- ${fact}`));
+    }
+    
+    if (searchResults.length > 0) {
+      contextParts.push(`\nRelevant past conversations:`);
+      searchResults.slice(0, 5).forEach((r: any) => {
+        contextParts.push(`- ${r.content || r.memory}`);
+      });
+    }
+
+    const context = contextParts.join('\n');
+    
+    // Generate suggestion using OpenAI
+    const systemPrompt = `You are Friday, an intelligent assistant that helps suggest natural, personalized replies in WhatsApp chats.
+
+CONTEXT ABOUT THE PERSON:
+${context || 'No prior context available yet.'}
+
+YOUR TASK:
+Generate a SHORT, NATURAL reply suggestion (1-2 sentences max) that:
+1. References past events/facts when relevant (e.g., "How's the new baby?" if they mentioned having a baby)
+2. Avoids things they dislike (e.g., if they hate bananas, don't suggest banana bread)
+3. Sounds conversational and genuine, not robotic
+4. Shows you remember details from weeks/months ago
+
+CRITICAL RULES:
+- Keep it under 2 sentences
+- Be natural and friendly
+- Reference long-term facts when relevant
+- Don't mention you're an AI
+- Output ONLY the suggested reply, nothing else`;
+
+    const userPrompt = `${targetUserName} just said: "${message}"
+
+Generate a natural reply suggestion:`;
+
+    const openaiResponse = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${OPENAI_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: 'gpt-4',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt }
+        ],
+        temperature: 0.7,
+        max_tokens: 100
+      })
+    });
+
+    if (!openaiResponse.ok) {
+      console.error('[Wingman] OpenAI failed:', await openaiResponse.text());
+      return NextResponse.json({
+        success: true,
+        suggestion: "Hey! What's up?",
+        confidence: 3,
+        tip: "AI generation failed, using fallback",
+        memoriesUsed: searchResults.length
+      });
+    }
+
+    const openaiData = await openaiResponse.json();
+    const suggestion = openaiData.choices[0]?.message?.content?.trim() || "Hey! What's up?";
+
+    // Calculate confidence based on available context
+    const totalFacts = profile.static.length + profile.dynamic.length + searchResults.length;
+    const confidence = Math.min(10, Math.max(3, Math.floor(totalFacts * 0.7)));
 
     // Generate a tip based on what we know
-    const tip = generateTip(allMemories, targetUserName);
-
-    // Calculate confidence based on memory quality
-    const confidence = Math.min(10, Math.floor(3 + allMemories.length * 0.7));
+    let tip = "";
+    if (totalFacts === 0) {
+      tip = "No memories yet! Chat more to build up context.";
+    } else if (profile.static.length > 0) {
+      tip = `I remember: ${profile.static[0]}`;
+    } else if (searchResults.length > 0) {
+      tip = `Recent chat: "${searchResults[0].content?.slice(0, 60)}..."`;
+    }
 
     return NextResponse.json({
       success: true,
-      suggestion: suggestion || getFallbackSuggestion(style),
-      style,
+      suggestion,
       confidence,
       tip,
-      memoriesUsed: allMemories.length,
-      profile: memoryProfile,
+      memoriesUsed: totalFacts,
+      profile: {
+        static: profile.static.slice(0, 3),  // Top 3 facts
+        dynamic: profile.dynamic.slice(0, 2), // Top 2 recent
+        relevantMemories: searchResults.slice(0, 3).map((r: any) => r.content || r.memory)
+      }
     });
+
   } catch (error) {
     console.error("[Wingman] Error:", error);
     return NextResponse.json(
       { 
         success: false, 
-        error: error instanceof Error ? error.message : "Generation failed",
-        suggestion: "Hey, what's on your mind?",
+        error: error instanceof Error ? error.message : "Failed to generate suggestion",
+        suggestion: "Hey! What's up?",
         confidence: 3,
+        tip: "Something went wrong, using fallback reply"
       },
       { status: 500 }
     );
   }
-}
-
-function categorizeMemory(content: string): string {
-  const lower = content.toLowerCase();
-  if (lower.includes("like") || lower.includes("love") || lower.includes("enjoy") || lower.includes("favorite")) return "preference";
-  if (lower.includes("hate") || lower.includes("dislike") || lower.includes("avoid")) return "dislike";
-  if (lower.includes("work") || lower.includes("job") || lower.includes("study")) return "career";
-  if (lower.includes("allerg") || lower.includes("diet") || lower.includes("health")) return "health";
-  if (lower.includes("friend") || lower.includes("family") || lower.includes("partner")) return "relationship";
-  return "fact";
-}
-
-function buildMemoryProfile(memories: { content: string; type: string }[], name: string): string {
-  if (memories.length === 0) {
-    return `I don't have much stored info about ${name} yet.`;
-  }
-
-  const grouped: Record<string, string[]> = {};
-  for (const m of memories) {
-    if (!grouped[m.type]) grouped[m.type] = [];
-    grouped[m.type].push(m.content);
-  }
-
-  const lines: string[] = [`What I know about ${name}:`];
-
-  if (grouped.preference?.length) {
-    lines.push(`✨ Likes: ${grouped.preference.slice(0, 5).join("; ")}`);
-  }
-  if (grouped.dislike?.length) {
-    lines.push(`🚫 Dislikes: ${grouped.dislike.slice(0, 3).join("; ")}`);
-  }
-  if (grouped.career?.length) {
-    lines.push(`💼 Work/Study: ${grouped.career.slice(0, 2).join("; ")}`);
-  }
-  if (grouped.health?.length) {
-    lines.push(`🏥 Health notes: ${grouped.health.slice(0, 2).join("; ")}`);
-  }
-  if (grouped.relationship?.length) {
-    lines.push(`👥 Relationships: ${grouped.relationship.slice(0, 2).join("; ")}`);
-  }
-  if (grouped.fact?.length) {
-    lines.push(`📌 Other facts: ${grouped.fact.slice(0, 3).join("; ")}`);
-  }
-
-  return lines.join("\n");
-}
-
-function buildWingmanPrompt(name: string, profile: string, chat: string, style: string): string {
-  return `You are a wingman assistant helping craft the perfect reply.
-
-TARGET PERSON: ${name}
-
-${profile}
-
-RECENT CONVERSATION:
-${chat || "(Starting fresh conversation)"}
-
-YOUR TASK: Generate ONE short, natural reply (1-2 sentences max).
-
-STYLE: ${STYLE_PROMPTS[style] || STYLE_PROMPTS.smooth}
-
-RULES:
-- Use what you know about ${name} to personalize the message
-- Reference their interests/dislikes naturally if relevant
-- Keep it casual and human - no AI-speak
-- Match the conversation's energy
-- If you know they hate something, AVOID suggesting it
-- If you know they love something, you can subtly reference it
-
-Reply only with the message text, nothing else.`;
-}
-
-function generateTip(memories: { content: string; type: string }[], name: string): string {
-  const dislikes = memories.filter(m => m.type === "dislike");
-  const likes = memories.filter(m => m.type === "preference");
-
-  if (dislikes.length > 0) {
-    return `⚠️ Avoid: ${dislikes[0].content}`;
-  }
-  if (likes.length > 0) {
-    return `💡 They like: ${likes[0].content}`;
-  }
-  return `💡 Ask about their interests to learn more`;
-}
-
-function getFallbackSuggestion(style: string): string {
-  const fallbacks: Record<string, string> = {
-    smooth: "That's interesting! Tell me more about that.",
-    friendly: "Hey, that's cool! What else is going on?",
-    direct: "Interesting. What's the story there?",
-    flirty: "Oh really? Now you've got my attention 😏",
-  };
-  return fallbacks[style] || fallbacks.smooth;
 }

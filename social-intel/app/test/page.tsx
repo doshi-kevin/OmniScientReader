@@ -98,6 +98,20 @@ export default function TestPage() {
     return res.json();
   });
 
+  // Test 7: Friday Suggestion
+  const testFriday = () => runTest("friday", async () => {
+    const res = await fetch("/api/friday/suggest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message: "Want to grab lunch tomorrow?",
+        senderName: "Sam Altman",
+        currentUserName: "Kevin Doshi",
+      }),
+    });
+    return res.json();
+  });
+
   const ResultBox = ({ name, result }: { name: string; result: any }) => (
     <div className={`p-4 rounded-lg border ${result?.success ? "bg-green-50 border-green-200" : "bg-red-50 border-red-200"}`}>
       <div className="flex items-center justify-between mb-2">
@@ -161,6 +175,13 @@ export default function TestPage() {
             className="p-4 bg-orange-500 text-white rounded-lg hover:bg-orange-600 disabled:opacity-50"
           >
             {loading === "intent" ? "Testing..." : "6. Test Intent"}
+          </button>
+          <button
+            onClick={testFriday}
+            disabled={loading === "friday"}
+            className="p-4 bg-purple-600 text-white rounded-lg hover:bg-purple-700 disabled:opacity-50"
+          >
+            {loading === "friday" ? "Testing..." : "7. Friday Suggest"}
           </button>
         </div>
 

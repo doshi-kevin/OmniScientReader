@@ -1,5 +1,5 @@
 import Groq from "groq-sdk";
-import { addMemory, searchMemory } from "@/lib/supermemory";
+import { addMemory, searchMemories } from "@/lib/supermemory";
 
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY! });
 
@@ -115,14 +115,14 @@ export async function generateSupportiveResponse(
   // Search for past context about this person's mental health
   let pastContext = "";
   try {
-    const memories = await searchMemory(
+    const memories = await searchMemories(
       `${targetPerson} emotional mental feelings`,
       getMentalHealthContainer(targetPerson),
       5
     );
     if (memories.length > 0) {
       pastContext = `\nPAST CONTEXT ABOUT ${targetPerson}:\n${memories
-        .map((m) => `- ${m.content}`)
+        .map((m: { content: string }) => `- ${m.content}`)
         .join("\n")}`;
     }
   } catch (e) {
@@ -240,15 +240,15 @@ export async function getEmotionalHistory(
   personName: string
 ): Promise<{ patterns: string[]; recentContext: string[] }> {
   try {
-    const memories = await searchMemory(
+    const memories = await searchMemories(
       `${personName} emotional feelings mental`,
       getMentalHealthContainer(userId),
       10
     );
 
     return {
-      patterns: memories.map((m) => m.content).filter(Boolean),
-      recentContext: memories.slice(0, 3).map((m) => m.content).filter(Boolean),
+      patterns: memories.map((m: { content: string }) => m.content).filter(Boolean),
+      recentContext: memories.slice(0, 3).map((m: { content: string }) => m.content).filter(Boolean),
     };
   } catch (error) {
     console.error("[MentalHealth] History fetch error:", error);

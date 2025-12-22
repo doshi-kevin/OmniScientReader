@@ -1,5 +1,5 @@
 import Groq from "groq-sdk";
-import { addMemory, searchMemory } from "@/lib/supermemory";
+import { addMemory, searchMemories } from "@/lib/supermemory";
 
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY! });
 
@@ -130,14 +130,14 @@ export async function generateWingmanLine(
   // Get past context about this crush from Supermemory
   let pastContext = "";
   try {
-    const memories = await searchMemory(
+    const memories = await searchMemories(
       `${crushName} likes interests`,
       getCrushContainer(userName, crushName),
       5
     );
     if (memories.length > 0) {
       pastContext = `\nWHAT YOU KNOW ABOUT ${crushName} FROM BEFORE:\n${memories
-        .map((m) => `- ${m.content}`)
+        .map((m: { content: string }) => `- ${m.content}`)
         .join("\n")}`;
       console.log(`[Wingman] Found ${memories.length} past memories`);
     }

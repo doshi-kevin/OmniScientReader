@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cat:*)",
+      "Bash(npm run dev:*)",
+      "Bash(taskkill:*)",
+      "Bash(npx tsc:*)",
+      "Bash(curl:*)",
+      "Bash(python -m json.tool:*)",
+      "Bash(del /F \"prisma\\\\dev.db\")",
+      "Bash(del /F \"prisma\\\\dev.db-journal\")",
+      "Bash(npx prisma db push)",
+      "Bash(npx prisma db pull:*)",
+      "Bash(sqlite3:*)",
+      "Bash(netstat:*)",
+      "Bash(findstr:*)",
+      "Bash(del \"c:\\\\Users\\\\conve\\\\OneDrive\\\\Documents\\\\Omniscient Reader\\\\GEMINI_LIVE_INTEGRATION.md\")",
+      "Bash(npm install:*)"
+    ]
+  }
+}

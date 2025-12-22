@@ -8,55 +8,50 @@ datasource db {
 }
 
 model User {
-  id        String   @id @default(uuid())
-  name      String
-  avatar    String?
-  createdAt DateTime @default(now())
-
-  messages       Message[]
-  chatMembers    ChatMember[]
-  groupMembers   GroupMember[]
+  id           String        @id @default(uuid())
+  name         String
+  avatar       String?
+  createdAt    DateTime      @default(now())
+  chatMembers  ChatMember[]
+  groupMembers GroupMember[]
+  messages     Message[]
 }
 
 model Group {
-  id        String   @id @default(uuid())
+  id        String        @id @default(uuid())
   name      String
-  createdAt DateTime @default(now())
-
-  members GroupMember[]
-  chat    Chat?
+  createdAt DateTime      @default(now())
+  chat      Chat?
+  members   GroupMember[]
 }
 
 model GroupMember {
   id      String @id @default(uuid())
   userId  String
   groupId String
-
-  user  User  @relation(fields: [userId], references: [id])
-  group Group @relation(fields: [groupId], references: [id])
+  group   Group  @relation(fields: [groupId], references: [id])
+  user    User   @relation(fields: [userId], references: [id])
 
   @@unique([userId, groupId])
 }
 
 model Chat {
-  id        String   @id @default(uuid())
+  id        String       @id @default(uuid())
   type      String
   name      String?
-  groupId   String?  @unique
-  createdAt DateTime @default(now())
-
-  group    Group?       @relation(fields: [groupId], references: [id])
-  members  ChatMember[]
-  messages Message[]
+  groupId   String?      @unique
+  createdAt DateTime     @default(now())
+  group     Group?       @relation(fields: [groupId], references: [id])
+  members   ChatMember[]
+  messages  Message[]
 }
 
 model ChatMember {
   id     String @id @default(uuid())
   userId String
   chatId String
-
-  user User @relation(fields: [userId], references: [id])
-  chat Chat @relation(fields: [chatId], references: [id])
+  chat   Chat   @relation(fields: [chatId], references: [id])
+  user   User   @relation(fields: [userId], references: [id])
 
   @@unique([userId, chatId])
 }
@@ -68,13 +63,10 @@ model Message {
   chatId    String
   timestamp DateTime @default(now())
   metadata  String?
-  
-  // Media fields
-  mediaType String?  // "image" | "video" | "audio" | "file"
+  mediaType String?
   mediaUrl  String?
   fileName  String?
   fileSize  Int?
-
-  sender    User     @relation(fields: [senderId], references: [id])
   chat      Chat     @relation(fields: [chatId], references: [id])
+  sender    User     @relation(fields: [senderId], references: [id])
 }

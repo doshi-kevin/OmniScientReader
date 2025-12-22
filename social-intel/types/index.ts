@@ -21,6 +21,7 @@ export interface Chat {
   createdAt?: Date
   updatedAt?: Date
   participants?: { userId: string; user: User }[]
+  members?: { userId: string; user: User }[]
 }
 
 export interface Message {

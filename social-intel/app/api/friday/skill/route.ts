@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
-import { 
-  getUserProfile, 
-  getUserContainer, 
-  searchMemory,
-  getPersonContext 
+import {
+  getUserProfile,
+  getUserContainer,
+  searchMemories
 } from "@/lib/supermemory";
 
 interface SkillRequest {
@@ -173,7 +172,7 @@ export async function POST(req: Request) {
       const profileData = await getUserProfile(containerTag);
       
       // Also search for raw memories as backup
-      const memories = await searchMemory(explicitTarget, containerTag, 20);
+      const memories = await searchMemories(explicitTarget, containerTag, 20);
       
       const profile = profileData?.profile || { static: [], dynamic: [] };
       
